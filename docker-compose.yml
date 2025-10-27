@@ -1,0 +1,281 @@
+version: '3.9'
+
+services:
+  # PostgreSQL Database
+  postgres:
+    image: postgres:16-alpine
+    container_name: asdefcon-postgres
+    environment:
+      POSTGRES_USER: asdefcon
+      POSTGRES_PASSWORD: asdefcon_dev_password
+      POSTGRES_DB: asdefcon
+      POSTGRES_INITDB_ARGS: "-E UTF8"
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./infrastructure/docker/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U asdefcon"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - asdefcon-network
+
+  # Redis Cache
+  redis:
+    image: redis:7-alpine
+    container_name: asdefcon-redis
+    command: redis-server /usr/local/etc/redis/redis.conf
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+      - ./infrastructure/docker/redis/redis.conf:/usr/local/etc/redis/redis.conf
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - asdefcon-network
+
+  # RabbitMQ Message Broker (optional, for async operations)
+  rabbitmq:
+    image: rabbitmq:3.12-management-alpine
+    container_name: asdefcon-rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: asdefcon
+      RABBITMQ_DEFAULT_PASS: asdefcon_dev_password
+    ports:
+      - "5672:5672"   # AMQP
+      - "15672:15672" # Management UI
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+      - ./infrastructure/docker/rabbitmq/rabbitmq.conf:/etc/rabbitmq/rabbitmq.conf
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+    networks:
+      - asdefcon-network
+
+  # MinIO (S3-compatible storage for local development)
+  minio:
+    image: minio/minio:latest
+    container_name: asdefcon-minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: asdefcon
+      MINIO_ROOT_PASSWORD: asdefcon_dev_password
+    ports:
+      - "9000:9000"   # API
+      - "9001:9001"   # Console
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 30s
+      timeout: 20s
+      retries: 3
+    networks:
+      - asdefcon-network
+
+  # pgAdmin (PostgreSQL GUI)
+  pgadmin:
+    image: dpage/pgadmin4:latest
+    container_name: asdefcon-pgadmin
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@asdefcon.local
+      PGADMIN_DEFAULT_PASSWORD: admin
+      PGADMIN_CONFIG_SERVER_MODE: 'False'
+      PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: 'False'
+    ports:
+      - "5050:80"
+    volumes:
+      - pgadmin_data:/var/lib/pgadmin
+    depends_on:
+      - postgres
+    networks:
+      - asdefcon-network
+
+  # Document Service
+  document-service:
+    build:
+      context: ./services/document-service
+      dockerfile: Dockerfile
+    container_name: asdefcon-document-service
+    environment:
+      DATABASE_URL: postgresql+asyncpg://asdefcon:asdefcon_dev_password@postgres:5432/asdefcon
+      REDIS_URL: redis://redis:6379/0
+      S3_ENDPOINT: http://minio:9000
+      S3_ACCESS_KEY: asdefcon
+      S3_SECRET_KEY: asdefcon_dev_password
+      S3_BUCKET: documents
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-sk-ant-your-key-here}
+      LOG_LEVEL: DEBUG
+      ENVIRONMENT: development
+    ports:
+      - "8001:8000"
+    volumes:
+      - ./services/document-service:/app
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    networks:
+      - asdefcon-network
+    command: uvicorn src.presentation.main:app --host 0.0.0.0 --port 8000 --reload
+
+  # Clause Service
+  clause-service:
+    build:
+      context: ./services/clause-service
+      dockerfile: Dockerfile
+    container_name: asdefcon-clause-service
+    environment:
+      DATABASE_URL: postgresql+asyncpg://asdefcon:asdefcon_dev_password@postgres:5432/asdefcon
+      REDIS_URL: redis://redis:6379/1
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-sk-ant-your-key-here}
+      LOG_LEVEL: DEBUG
+      ENVIRONMENT: development
+    ports:
+      - "8002:8000"
+    volumes:
+      - ./services/clause-service:/app
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - asdefcon-network
+    command: uvicorn src.presentation.main:app --host 0.0.0.0 --port 8000 --reload
+
+  # Compliance Service
+  compliance-service:
+    build:
+      context: ./services/compliance-service
+      dockerfile: Dockerfile
+    container_name: asdefcon-compliance-service
+    environment:
+      DATABASE_URL: postgresql+asyncpg://asdefcon:asdefcon_dev_password@postgres:5432/asdefcon
+      REDIS_URL: redis://redis:6379/2
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-sk-ant-your-key-here}
+      LOG_LEVEL: DEBUG
+      ENVIRONMENT: development
+    ports:
+      - "8003:8000"
+    volumes:
+      - ./services/compliance-service:/app
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - asdefcon-network
+    command: uvicorn src.presentation.main:app --host 0.0.0.0 --port 8000 --reload
+
+  # Collaboration Service
+  collaboration-service:
+    build:
+      context: ./services/collaboration-service
+      dockerfile: Dockerfile
+    container_name: asdefcon-collaboration-service
+    environment:
+      DATABASE_URL: postgresql+asyncpg://asdefcon:asdefcon_dev_password@postgres:5432/asdefcon
+      REDIS_URL: redis://redis:6379/3
+      RABBITMQ_URL: amqp://asdefcon:asdefcon_dev_password@rabbitmq:5672/
+      LOG_LEVEL: DEBUG
+      ENVIRONMENT: development
+    ports:
+      - "8004:8000"
+    volumes:
+      - ./services/collaboration-service:/app
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - asdefcon-network
+    command: uvicorn src.presentation.main:app --host 0.0.0.0 --port 8000 --reload
+
+  # Export Service
+  export-service:
+    build:
+      context: ./services/export-service
+      dockerfile: Dockerfile
+    container_name: asdefcon-export-service
+    environment:
+      DATABASE_URL: postgresql+asyncpg://asdefcon:asdefcon_dev_password@postgres:5432/asdefcon
+      REDIS_URL: redis://redis:6379/4
+      S3_ENDPOINT: http://minio:9000
+      S3_ACCESS_KEY: asdefcon
+      S3_SECRET_KEY: asdefcon_dev_password
+      S3_BUCKET: exports
+      LOG_LEVEL: DEBUG
+      ENVIRONMENT: development
+    ports:
+      - "8005:8000"
+    volumes:
+      - ./services/export-service:/app
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    networks:
+      - asdefcon-network
+    command: uvicorn src.presentation.main:app --host 0.0.0.0 --port 8000 --reload
+
+  # Web Frontend
+  web:
+    build:
+      context: ./apps/web
+      dockerfile: Dockerfile
+      target: development
+    container_name: asdefcon-web
+    environment:
+      NEXT_PUBLIC_DOCUMENT_SERVICE_URL: http://localhost:8001
+      NEXT_PUBLIC_CLAUSE_SERVICE_URL: http://localhost:8002
+      NEXT_PUBLIC_COMPLIANCE_SERVICE_URL: http://localhost:8003
+      NEXT_PUBLIC_COLLABORATION_SERVICE_URL: http://localhost:8004
+      NEXT_PUBLIC_EXPORT_SERVICE_URL: http://localhost:8005
+      NODE_ENV: development
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./apps/web:/app
+      - /app/node_modules
+      - /app/.next
+    depends_on:
+      - document-service
+      - clause-service
+      - compliance-service
+      - collaboration-service
+      - export-service
+    networks:
+      - asdefcon-network
+    command: npm run dev
+
+networks:
+  asdefcon-network:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  redis_data:
+  rabbitmq_data:
+  minio_data:
+  pgadmin_data:
