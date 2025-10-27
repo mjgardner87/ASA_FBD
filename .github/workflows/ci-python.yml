@@ -1,0 +1,98 @@
+name: Python Services CI
+
+on:
+  push:
+    branches: [main, develop]
+    paths:
+      - 'services/**'
+      - '.github/workflows/ci-python.yml'
+  pull_request:
+    branches: [main, develop]
+    paths:
+      - 'services/**'
+
+jobs:
+  test-python-services:
+    name: Test Python Services
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        service:
+          - document-service
+          - clause-service
+          - compliance-service
+          - collaboration-service
+          - export-service
+        python-version: ['3.13']
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: asdefcon
+          POSTGRES_PASSWORD: test_password
+          POSTGRES_DB: asdefcon_test
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+        ports:
+          - 5432:5432
+
+      redis:
+        image: redis:7-alpine
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+        ports:
+          - 6379:6379
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install UV
+        run: curl -LsSf https://astral.sh/uv/install.sh | sh
+
+      - name: Install dependencies
+        working-directory: services/${{ matrix.service }}
+        run: |
+          source $HOME/.cargo/env
+          uv sync --frozen
+
+      - name: Run linting
+        working-directory: services/${{ matrix.service }}
+        run: |
+          source $HOME/.cargo/env
+          uv run ruff check src
+
+      - name: Run type checking
+        working-directory: services/${{ matrix.service }}
+        run: |
+          source $HOME/.cargo/env
+          uv run mypy src
+
+      - name: Run tests
+        working-directory: services/${{ matrix.service }}
+        env:
+          DATABASE_URL: postgresql+asyncpg://asdefcon:test_password@localhost:5432/asdefcon_test
+          REDIS_URL: redis://localhost:6379/0
+          ENVIRONMENT: test
+        run: |
+          source $HOME/.cargo/env
+          uv run pytest --cov=src --cov-report=xml --cov-report=term
+
+      - name: Upload coverage to Codecov
+        uses: codecov/codecov-action@v4
+        with:
+          files: services/${{ matrix.service }}/coverage.xml
+          flags: ${{ matrix.service }}
+          name: ${{ matrix.service }}
