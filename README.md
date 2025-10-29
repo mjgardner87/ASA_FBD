@@ -58,7 +58,7 @@ Each service is independently deployable with its own domain logic, database sch
 ## Project Structure
 
 ```
-asdefcon-platform/
+ASDEFCON/
 ├── services/           # Backend microservices
 │   ├── document-service/
 │   ├── clause-service/
@@ -72,8 +72,7 @@ asdefcon-platform/
 │   ├── api-contracts/ # OpenAPI specifications
 │   └── database/      # Database tooling
 ├── infrastructure/    # Docker, Railway configs
-├── docs/             # Architecture & development docs
-└── .github/          # CI/CD workflows
+└── docs/             # Architecture & development docs
 ```
 
 ## Quick Start
@@ -91,7 +90,7 @@ asdefcon-platform/
 1. **Clone the repository**
 ```bash
 git clone <repository-url>
-cd asdefcon-platform
+cd ASDEFCON
 ```
 
 2. **Start infrastructure services**
