@@ -13,7 +13,14 @@ export default function Home() {
                 ASDEFCON
               </span>
             </div>
-            <div className="hidden md:flex items-center space-x-8">
+            <div className="hidden md:flex items-center space-x-6">
+              <button className="flex items-center gap-2 px-3 py-1.5 rounded-md border border-input bg-background text-sm text-muted-foreground hover:bg-accent hover:text-accent-foreground transition-colors group">
+                <span className="text-xs">🔍</span>
+                <span>Search</span>
+                <kbd className="px-1.5 py-0.5 text-xs font-mono bg-muted text-muted-foreground rounded border group-hover:bg-background transition-colors">
+                  ⌘K
+                </kbd>
+              </button>
               <a
                 href="#features"
                 className="text-sm font-medium text-muted-foreground hover:text-foreground transition-colors"
